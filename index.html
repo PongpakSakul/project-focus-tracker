@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FocusLog - จัดการโปรเจคและบันทึกความก้าวหน้า</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="เปิดรายการโปรเจค" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M3 5.5H17M3 10H17M3 14.5H17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <a href="#" class="brand" id="brandHome">
+          <span class="brand-mark" aria-hidden="true"></span>
+          <span class="brand-name">FocusLog</span>
+        </a>
+      </div>
+
+      <div class="topbar-controls">
+        <div class="segmented" role="tablist" aria-label="กรองสถานะโปรเจค" id="statusFilter">
+          <button type="button" class="segmented-item is-active" role="tab" aria-selected="true" data-filter="all">ทั้งหมด</button>
+          <button type="button" class="segmented-item" role="tab" aria-selected="false" data-filter="active">กำลังทำ</button>
+          <button type="button" class="segmented-item" role="tab" aria-selected="false" data-filter="parking">พักไว้ก่อน</button>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" class="text-action" id="exportBtn" title="สำรองข้อมูลเป็นไฟล์ JSON">สำรองข้อมูล</button>
+          <label class="text-action file-action" title="นำเข้าข้อมูลจากไฟล์ JSON">
+            นำเข้า
+            <input type="file" id="importInput" accept="application/json" hidden>
+          </label>
+          <button type="button" class="btn-primary" id="newProjectBtn">+ โปรเจคใหม่</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="focus-alert" id="focusAlert" hidden role="status" aria-live="polite">
+    <div class="focus-alert-inner">
+      <span id="focusAlertText"></span>
+      <button type="button" class="text-action" id="dismissAlertBtn">รับทราบ</button>
+    </div>
+  </div>
+
+  <div class="workspace-shell">
+    <aside class="sidebar" id="sidebar" aria-label="รายการโปรเจคและกล่องพักไอเดีย">
+      <div class="sidebar-scroll">
+        <section class="sidebar-section">
+          <div class="sidebar-heading">
+            <h2>กำลังทำตอนนี้</h2>
+            <span class="count-num" id="activeCount">0</span>
+          </div>
+          <ul class="project-list" id="activeProjectList"></ul>
+        </section>
+
+        <section class="sidebar-section">
+          <div class="sidebar-heading">
+            <h2>พักไว้ก่อน</h2>
+            <span class="count-num" id="parkingCount">0</span>
+          </div>
+          <ul class="project-list" id="parkingProjectList"></ul>
+        </section>
+
+        <section class="sidebar-section" id="doneSection" hidden>
+          <div class="sidebar-heading">
+            <h2>เสร็จแล้ว</h2>
+            <span class="count-num" id="doneCount">0</span>
+          </div>
+          <ul class="project-list" id="doneProjectList"></ul>
+        </section>
+
+        <section class="sidebar-section brain-dump-section">
+          <div class="sidebar-heading">
+            <h2>กล่องโยนไอเดีย</h2>
+            <span class="count-num" id="inboxCount">0</span>
+          </div>
+          <p class="section-hint">มีไอเดียแทรกเข้ามา? โยนไว้ตรงนี้แล้วกลับไปทำโปรเจคหลักต่อ</p>
+          <form class="inbox-form" id="inboxForm">
+            <input
+              type="text"
+              id="inboxText"
+              class="field-input"
+              placeholder="จดไอเดียสั้นๆ แล้วกด Enter..."
+              autocomplete="off"
+              required
+            >
+            <div class="inbox-form-row">
+              <select id="inboxProjectSelect" class="field-select" aria-label="เลือกโปรเจคที่เกี่ยวข้อง"></select>
+              <button type="submit" class="btn-subtle">โยนเข้ากล่อง</button>
+            </div>
+          </form>
+          <ul class="inbox-list" id="inboxList"></ul>
+        </section>
+      </div>
+    </aside>
+
+    <div class="sidebar-backdrop" id="sidebarBackdrop" hidden></div>
+
+    <main class="main-panel" id="mainPanel">
+      <div class="empty-workspace" id="emptyWorkspace" hidden>
+        <h1>ยังไม่มีโปรเจคที่เลือก</h1>
+        <p>สร้างโปรเจคใหม่หรือเลือกโปรเจคจากด้านซ้ายเพื่อเริ่มบันทึกความก้าวหน้า</p>
+      </div>
+
+      <article class="project-view" id="projectView">
+        <header class="project-header">
+          <div class="project-title-row">
+            <h1 class="project-title" id="projectTitle" contenteditable="true" spellcheck="false" aria-label="ชื่อโปรเจค"></h1>
+            <div class="project-header-controls">
+              <div class="segmented" role="radiogroup" aria-label="สถานะโปรเจค" id="projectStatusToggle">
+                <button type="button" class="segmented-item" role="radio" data-status="active">กำลังทำ</button>
+                <button type="button" class="segmented-item" role="radio" data-status="parking">พักไว้ก่อน</button>
+                <button type="button" class="segmented-item" role="radio" data-status="done">เสร็จแล้ว</button>
+              </div>
+              <button type="button" class="text-action danger-text" id="deleteProjectBtn">ลบโปรเจค</button>
+            </div>
+          </div>
+
+          <div class="sprint-goal-row">
+            <label for="projectGoalInput" class="inline-label">เป้าหมายรอบนี้</label>
+            <input
+              type="text"
+              id="projectGoalInput"
+              class="goal-input"
+              placeholder="กำหนดเป้าหมายเล็กๆ สำหรับ 14 วันนี้ เช่น ทำต้นแบบให้เสร็จ 1 ชิ้น"
+            >
+          </div>
+
+          <div class="progress-summary">
+            <div class="progress-meta">
+              <span id="progressSummaryText">เสร็จแล้ว 0 จาก 0 ขั้นตอน</span>
+              <span class="progress-percent" id="progressPercent">0%</span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressTrack">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+          </div>
+        </header>
+
+        <section class="next-action-banner" id="nextActionBanner">
+          <div class="next-action-body">
+            <span class="next-action-label">ก้าวถัดไปทันที</span>
+            <p class="next-action-text" id="nextActionText">เพิ่มขั้นตอนแรกด้านล่างเพื่อเริ่มลงมือ</p>
+          </div>
+          <button type="button" class="btn-primary" id="completeNextActionBtn" hidden>ทำเสร็จแล้ว</button>
+        </section>
+
+        <div class="workspace-columns">
+          <section class="column-panel" aria-labelledby="stepsHeading">
+            <div class="panel-header">
+              <h2 id="stepsHeading">ขั้นตอนถัดไปที่ต้องทำ</h2>
+              <label class="checkbox-inline">
+                <input type="checkbox" id="autoLogToggle" checked>
+                <span>ติ๊กเสร็จแล้วบันทึก Log อัตโนมัติ</span>
+              </label>
+            </div>
+
+            <form class="add-step-form" id="addStepForm">
+              <input
+                type="text"
+                id="newStepInput"
+                class="field-input"
+                placeholder="เพิ่มขั้นตอนย่อยที่ทำจบได้ใน 15 ถึง 60 นาที..."
+                autocomplete="off"
+                required
+              >
+              <button type="submit" class="btn-subtle">เพิ่ม</button>
+            </form>
+
+            <ul class="step-list" id="stepList"></ul>
+            <p class="empty-hint" id="emptyStepsHint" hidden>ยังไม่มีรายการสิ่งที่ต้องทำ ลองแตกงานออกเป็นก้าวเล็กๆ ด้านบน</p>
+          </section>
+
+          <section class="column-panel" aria-labelledby="logsHeading">
+            <div class="panel-header">
+              <h2 id="logsHeading">บันทึกความก้าวหน้า</h2>
+              <div class="segmented segmented-compact" role="tablist" aria-label="กรองประเภทบันทึก" id="logFilter">
+                <button type="button" class="segmented-item is-active" role="tab" aria-selected="true" data-log-filter="all">ทั้งหมด</button>
+                <button type="button" class="segmented-item" role="tab" aria-selected="false" data-log-filter="progress">ความคืบหน้า</button>
+                <button type="button" class="segmented-item" role="tab" aria-selected="false" data-log-filter="blocker">ติดปัญหา</button>
+                <button type="button" class="segmented-item" role="tab" aria-selected="false" data-log-filter="idea">ไอเดีย</button>
+              </div>
+            </div>
+
+            <form class="log-form" id="addLogForm">
+              <textarea
+                id="newLogInput"
+                class="field-textarea"
+                rows="3"
+                placeholder="วันนี้ทำอะไรไปบ้าง ค้างอยู่ตรงไหน หรือมีไอเดียอะไรเพิ่ม? (กด Cmd/Ctrl + Enter เพื่อบันทึก)"
+                required
+              ></textarea>
+              <div class="log-form-footer">
+                <div class="segmented segmented-compact" role="radiogroup" aria-label="ประเภทบันทึก" id="logTypePicker">
+                  <button type="button" class="segmented-item is-active" role="radio" aria-checked="true" data-log-type="progress">ความคืบหน้า</button>
+                  <button type="button" class="segmented-item" role="radio" aria-checked="false" data-log-type="blocker">ติดปัญหา</button>
+                  <button type="button" class="segmented-item" role="radio" aria-checked="false" data-log-type="idea">ไอเดีย</button>
+                </div>
+                <button type="submit" class="btn-primary">บันทึก</button>
+              </div>
+            </form>
+
+            <ol class="log-list" id="logList"></ol>
+            <p class="empty-hint" id="emptyLogsHint" hidden>ยังไม่มีบันทึกในหมวดนี้ เริ่มจดสิ่งแรกที่ทำวันนี้ได้เลย</p>
+          </section>
+        </div>
+
+        <section class="scratchpad-section" aria-labelledby="notesHeading">
+          <div class="panel-header">
+            <h2 id="notesHeading">สมุดจดอิสระ</h2>
+            <span class="save-indicator" id="saveIndicator">บันทึกอัตโนมัติในเครื่อง</span>
+          </div>
+          <textarea
+            id="projectNotesInput"
+            class="notes-textarea"
+            rows="5"
+            placeholder="จดโครงสร้าง สคริปต์ ลิงก์อ้างอิง หรือความคิดยาวๆ ของโปรเจคนี้..."
+          ></textarea>
+        </section>
+      </article>
+    </main>
+  </div>
+
+  <dialog class="modal" id="newProjectDialog" aria-labelledby="dialogTitle">
+    <form class="modal-form" id="newProjectForm" method="dialog">
+      <div class="modal-header">
+        <h2 id="dialogTitle">เพิ่มโปรเจคใหม่</h2>
+        <button type="button" class="text-action" id="closeDialogBtn" aria-label="ปิดหน้าต่าง">ปิด</button>
+      </div>
+      <div class="modal-field">
+        <label for="dialogProjectName">ชื่อโปรเจค</label>
+        <input type="text" id="dialogProjectName" class="field-input" placeholder="เช่น โปรเจคใหม่" required autocomplete="off">
+      </div>
+      <div class="modal-field">
+        <label for="dialogProjectGoal">เป้าหมายระยะสั้น (14 วัน)</label>
+        <input type="text" id="dialogProjectGoal" class="field-input" placeholder="ผลลัพธ์เล็กๆ ที่อยากเห็นใน 2 สัปดาห์" autocomplete="off">
+      </div>
+      <div class="modal-field">
+        <label for="dialogProjectStatus">เริ่มไว้ในกล่องไหน</label>
+        <select id="dialogProjectStatus" class="field-select">
+          <option value="parking">พักไว้ก่อน (Parking Lot)</option>
+          <option value="active">กำลังทำตอนนี้ (Active Focus)</option>
+        </select>
+      </div>
+      <div class="modal-actions">
+        <button type="button" class="text-action" id="cancelDialogBtn">ยกเลิก</button>
+        <button type="submit" class="btn-primary">สร้างโปรเจค</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
