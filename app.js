@@ -1,5 +1,7 @@
 (() => {
   const STORAGE_KEY = "focuslog_state_v1";
+  const PASSCODE_KEY = "focuslog_passcode_v1";
+  const API_ENDPOINT = "/api/state";
 
   const makeId = () =>
     (typeof crypto !== "undefined" && crypto.randomUUID)
@@ -109,6 +111,16 @@
   let selectedLogType = "progress";
   let toastTimer = null;
   let saveIndicatorTimer = null;
+  let cloudEnabled = false;
+  let cloudPasscode = (() => {
+    try {
+      return localStorage.getItem(PASSCODE_KEY) || "";
+    } catch {
+      return "";
+    }
+  })();
+  let cloudSyncTimer = null;
+  let isSyncing = false;
 
   // DOM refs
   const els = {
@@ -116,13 +128,23 @@
     sidebarBackdrop: document.getElementById("sidebarBackdrop"),
     mobileMenuBtn: document.getElementById("mobileMenuBtn"),
     statusFilter: document.getElementById("statusFilter"),
+    syncStatus: document.getElementById("syncStatus"),
+    lockBtn: document.getElementById("lockBtn"),
     exportBtn: document.getElementById("exportBtn"),
     importInput: document.getElementById("importInput"),
     newProjectBtn: document.getElementById("newProjectBtn"),
 
+    setupBanner: document.getElementById("setupBanner"),
+    setupBannerText: document.getElementById("setupBannerText"),
     focusAlert: document.getElementById("focusAlert"),
     focusAlertText: document.getElementById("focusAlertText"),
     dismissAlertBtn: document.getElementById("dismissAlertBtn"),
+
+    authGate: document.getElementById("authGate"),
+    authForm: document.getElementById("authForm"),
+    authPasscodeInput: document.getElementById("authPasscodeInput"),
+    authError: document.getElementById("authError"),
+    authSubmitBtn: document.getElementById("authSubmitBtn"),
 
     activeCount: document.getElementById("activeCount"),
     parkingCount: document.getElementById("parkingCount"),
@@ -179,11 +201,166 @@
     toast: document.getElementById("toast")
   };
 
-  function saveState() {
+  function setSyncStatus(text, tone = "muted") {
+    if (!els.syncStatus) return;
+    els.syncStatus.textContent = text;
+    els.syncStatus.classList.toggle("is-synced", tone === "synced");
+    els.syncStatus.classList.toggle("is-error", tone === "error");
+  }
+
+  function persistLocalOnly() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
       showToast("ไม่สามารถบันทึกข้อมูลในเบราว์เซอร์ได้");
+    }
+  }
+
+  async function pushStateToCloud() {
+    if (!cloudEnabled || !cloudPasscode) return;
+    isSyncing = true;
+    setSyncStatus("กำลังซิงค์...");
+    try {
+      const res = await fetch(API_ENDPOINT, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "x-focuslog-passcode": cloudPasscode
+        },
+        body: JSON.stringify(state)
+      });
+      if (res.status === 401) {
+        cloudEnabled = false;
+        showAuthGate(true);
+        return;
+      }
+      if (!res.ok) throw new Error("Sync failed");
+      const data = await res.json();
+      if (data && data.updatedAt) {
+        state.updatedAt = data.updatedAt;
+        persistLocalOnly();
+      }
+      setSyncStatus("ซิงค์คลาวด์แล้ว", "synced");
+    } catch {
+      setSyncStatus("ซิงค์ไม่สำเร็จ (เก็บในเครื่องไว้แล้ว)", "error");
+    } finally {
+      isSyncing = false;
+    }
+  }
+
+  function scheduleCloudSync() {
+    if (!cloudEnabled) return;
+    setSyncStatus("รอซิงค์...");
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(() => {
+      cloudSyncTimer = null;
+      pushStateToCloud();
+    }, 450);
+  }
+
+  function saveState() {
+    state.updatedAt = nowIso();
+    persistLocalOnly();
+    scheduleCloudSync();
+  }
+
+  function applyLoadedState(parsed) {
+    state = {
+      selectedProjectId: parsed.selectedProjectId || (parsed.projects[0] ? parsed.projects[0].id : null),
+      statusFilter: parsed.statusFilter || "all",
+      logFilter: parsed.logFilter || "all",
+      dismissedAlertCount: parsed.dismissedAlertCount || 0,
+      autoLogOnComplete: parsed.autoLogOnComplete !== false,
+      projects: parsed.projects,
+      inbox: Array.isArray(parsed.inbox) ? parsed.inbox : [],
+      updatedAt: parsed.updatedAt || nowIso()
+    };
+    persistLocalOnly();
+    render();
+  }
+
+  function showAuthGate(showError = false) {
+    els.authGate.hidden = false;
+    els.authError.hidden = !showError;
+    els.authPasscodeInput.value = "";
+    els.authPasscodeInput.focus();
+  }
+
+  function hideAuthGate() {
+    els.authGate.hidden = true;
+    els.authError.hidden = true;
+  }
+
+  async function initCloudSync(passcodeToTry = cloudPasscode, fromUserSubmit = false) {
+    if (window.location.protocol === "file:") {
+      setSyncStatus("โหมดออฟไลน์ในเครื่อง");
+      return;
+    }
+
+    try {
+      const headers = {};
+      if (passcodeToTry) headers["x-focuslog-passcode"] = passcodeToTry;
+
+      const res = await fetch(API_ENDPOINT, {
+        method: "GET",
+        headers,
+        cache: "no-store"
+      });
+
+      if (res.status === 404) {
+        setSyncStatus("บันทึกในเครื่อง");
+        return;
+      }
+
+      if (res.status === 503) {
+        let info = {};
+        try {
+          info = await res.json();
+        } catch {
+          info = {};
+        }
+        els.setupBanner.hidden = false;
+        els.setupBannerText.textContent = info.reason === "missing_passcode"
+          ? "เชื่อมต่อ Upstash Redis แล้ว เหลือเพิ่ม Environment Variable ชื่อ APP_PASSCODE ใน Vercel แล้ว Redeploy เพื่อเปิดซิงค์คลาวด์"
+          : "ยังไม่ได้เชื่อมต่อ Upstash Redis ใน Vercel Storage ตอนนี้กำลังบันทึกข้อมูลในเครื่องชั่วคราว";
+        setSyncStatus("รอตั้งค่าคลาวด์");
+        return;
+      }
+
+      if (res.status === 401) {
+        cloudEnabled = false;
+        els.lockBtn.hidden = true;
+        showAuthGate(fromUserSubmit);
+        return;
+      }
+
+      if (!res.ok) {
+        setSyncStatus("เชื่อมต่อคลาวด์ไม่ได้", "error");
+        return;
+      }
+
+      const data = await res.json();
+      cloudEnabled = true;
+      cloudPasscode = passcodeToTry;
+      try {
+        localStorage.setItem(PASSCODE_KEY, cloudPasscode);
+      } catch {
+        // Ignore storage write errors
+      }
+
+      hideAuthGate();
+      els.setupBanner.hidden = true;
+      els.lockBtn.hidden = false;
+      els.saveIndicator.textContent = "ซิงค์อัตโนมัติขึ้นคลาวด์";
+
+      if (data && data.state && Array.isArray(data.state.projects)) {
+        applyLoadedState(data.state);
+        setSyncStatus("ซิงค์คลาวด์แล้ว", "synced");
+      } else {
+        await pushStateToCloud();
+      }
+    } catch {
+      setSyncStatus("บันทึกในเครื่อง");
     }
   }
 
@@ -761,8 +938,8 @@
     els.saveIndicator.textContent = "กำลังบันทึก...";
     clearTimeout(saveIndicatorTimer);
     saveIndicatorTimer = setTimeout(() => {
-      els.saveIndicator.textContent = "บันทึกแล้ว";
-    }, 450);
+      els.saveIndicator.textContent = cloudEnabled ? "ซิงค์คลาวด์แล้ว" : "บันทึกแล้ว";
+    }, 550);
   });
 
   // Quick brain dump inbox
@@ -867,6 +1044,38 @@
     }
   });
 
-  // Initial render
+  // Passcode unlock & lock handlers
+  els.authForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const entered = els.authPasscodeInput.value.trim();
+    if (!entered) return;
+    els.authSubmitBtn.disabled = true;
+    els.authSubmitBtn.textContent = "กำลังตรวจสอบ...";
+    await initCloudSync(entered, true);
+    els.authSubmitBtn.disabled = false;
+    els.authSubmitBtn.textContent = "ปลดล็อก";
+  });
+
+  els.lockBtn.addEventListener("click", () => {
+    cloudEnabled = false;
+    cloudPasscode = "";
+    try {
+      localStorage.removeItem(PASSCODE_KEY);
+    } catch {
+      // Ignore
+    }
+    els.lockBtn.hidden = true;
+    showAuthGate(false);
+  });
+
+  // Pull fresh cloud state when returning to this tab
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && cloudEnabled && !isSyncing && !cloudSyncTimer) {
+      initCloudSync(cloudPasscode, false);
+    }
+  });
+
+  // Initial render + detect cloud backend
   render();
+  initCloudSync();
 })();

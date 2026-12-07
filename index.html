@@ -32,6 +32,8 @@
         </div>
 
         <div class="topbar-actions">
+          <span class="sync-status" id="syncStatus" aria-live="polite">บันทึกในเครื่อง</span>
+          <button type="button" class="text-action" id="lockBtn" hidden>ล็อก</button>
           <button type="button" class="text-action" id="exportBtn" title="สำรองข้อมูลเป็นไฟล์ JSON">สำรองข้อมูล</button>
           <label class="text-action file-action" title="นำเข้าข้อมูลจากไฟล์ JSON">
             นำเข้า
@@ -42,6 +44,12 @@
       </div>
     </div>
   </header>
+
+  <div class="setup-banner" id="setupBanner" hidden role="status" aria-live="polite">
+    <div class="focus-alert-inner">
+      <span id="setupBannerText"></span>
+    </div>
+  </div>
 
   <div class="focus-alert" id="focusAlert" hidden role="status" aria-live="polite">
     <div class="focus-alert-inner">
@@ -256,6 +264,30 @@
       </div>
     </form>
   </dialog>
+
+  <div class="auth-gate" id="authGate" hidden role="dialog" aria-modal="true" aria-labelledby="authTitle">
+    <form class="auth-card" id="authForm">
+      <div class="auth-brand">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">FocusLog</span>
+      </div>
+      <h1 id="authTitle">ใส่รหัสผ่านเพื่อเข้าใช้งาน</h1>
+      <p class="auth-hint">ระบบเชื่อมต่อฐานข้อมูลคลาวด์แล้ว กรอกรหัสผ่านครั้งเดียวเพื่อซิงค์ข้อมูลบนเครื่องนี้</p>
+      <div class="modal-field">
+        <label for="authPasscodeInput">รหัสผ่าน</label>
+        <input
+          type="password"
+          id="authPasscodeInput"
+          class="field-input"
+          placeholder="กรอกรหัสผ่านส่วนตัว..."
+          autocomplete="current-password"
+          required
+        >
+      </div>
+      <p class="auth-error" id="authError" hidden>รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง</p>
+      <button type="submit" class="btn-primary auth-submit" id="authSubmitBtn">ปลดล็อก</button>
+    </form>
+  </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
